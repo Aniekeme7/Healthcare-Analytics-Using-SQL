@@ -18,7 +18,7 @@ All analysis is performed entirely in SQL, showcasing advanced querying, aggrega
 ---
 ### 🛠️Tools & Technologies
 - **SQL (PostgreSQL)**: Data extraction, aggregation, and analysis  
-- **Advanced SQL Techniques**: Window functions (`LEAD`), conditional aggregation (`CASE WHEN`), joins, grouping, ordering, and date arithmetic
+- **Advanced SQL Techniques**: Conditional aggregation (`CASE WHEN`), joins, subqueries and date arithmetic
 
 ----
 ### 🧾Dataset Overview
@@ -41,9 +41,10 @@ The dataset consists of 4 tables:
 - To calculate average total claim costs per payer.
 
 **Patient Behavior Analysis**
-- To evaluate total patient admissions per quarter
-- To identify patients with readmissions within 30 days
-- To find patients with the highest readmission counts.
+- To evaluate total patient admissions
+- To evaluate the admission trend across all quarters of each year
+- To determine the average length of stay for all encounters
+- To evaluate the average length of stay across encounter class.
 ----
 
 ### 🧠Key SQL Techniques
@@ -70,6 +71,7 @@ SELECT
 	ROUND(SUM(CASE WHEN payer_coverage = 0.00 THEN 1 ELSE 0 END)::NUMERIC/COUNT(*) * 100, 2) AS zer_pct_coverage
 FROM encounters;
 ```
+
 **3. Date & Time Calculations: `DATE_PART()`, `EXTRACT(EPOCH FROM ...)`**
 
    Total number of unique patients per quarter
@@ -88,22 +90,19 @@ SELECT
 	SUM(CASE WHEN ROUND(EXTRACT(EPOCH FROM (stop - start))/3600, 2) >= 24 THEN 1 ELSE 0 END) as Over_24hours
 FROM encounters
 ```
-**4. Window Functions: `LEAD()` for readmission calculations**
-   
-   Number of patients who were readmitted within 30 days
-```SQL
-WITH CTE AS (
-SELECT
-	patient,
-	start,
-	stop,
-	LEAD(start) OVER(PARTITION BY patient ORDER BY start asc) AS Next_admission
-FROM encounters
-)
 
-SELECT COUNT(DISTINCT(patient)) AS readmissions
-FROM CTE 
-WHERE Next_admission::DATE - stop::DATE < 30;
+**4. Subqueries: `FROM` subquery**
+
+   Average length of stay for each encounter class
+```SQL
+SELECT e.encounterclass, ROUND(AVG(Duration_Days) * 24, 2) as avg_duration_hours
+FROM 
+	(SELECT start, stop, ROUND(EXTRACT(EPOCH FROM (stop - start))/86400, 0) AS Duration_Days
+	FROM encounters) as sub
+JOIN encounters e
+ON sub.start = e.start
+GROUP BY e.encounterclass
+ORDER BY avg_duration_hours DESC
 ```
 
 **5. Joins: `LEFT JOIN` to connect encounters table with payers table**
@@ -146,9 +145,11 @@ ORDER BY year;
 -	The claim costs vary for each payer and this may be due to number of patients under each payer, reimbursement rates, case severity, readmission rates, procedure type and coverage limits.
 
 3.	**PATIENT BEHAVIOUR ANALYSIS**
--	A total of 771 patients were readmitted. This reveals a gap in the care provided during previous admission, challenges during the discharge process or inefficient follow-up interventions.
--	A few patients have been readmitted more than 200 times over the years. Such patients present with high risk for complications which have high-cost implications.
-  The hospital will focus on these patients due to the combination of high clinical risk and high-cost implications.
+-	The total number of admissions is 1,135. The count of admissions is restricted to the inpatient encounter class because that is the only group of patients
+ with sufficient data to prove they were admitted. Other variables such as length of stay and encounter class are not a reliable metric for admission.
+-	The average length of stay in the hospital for all encounters is 6.65 hours. This tracks because a higher proportion of encounters last for less than 24hours.
+-	The length of stay varies by encounter class with the inpatient class having the longest duration as expected with 31.33hours. The average length of stay for the ambulatory, outpatient and emergency class are 8.69hours, 5.52hours and 0.82hours respectively. 
+For the wellness and urgent care class, the average length of stay is approximately 0 hours. This is because such encounters lasted for between 1 to 3 hours, which after it is being rounded up, results in 0 hours.
 ----
 
 ### 💡Recommendations
